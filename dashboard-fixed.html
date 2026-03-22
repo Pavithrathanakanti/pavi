@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dashboard - SparkLoop</title>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+<style>
+    * { margin: 0; padding: 0; box-sizing: border-box; font-family: Arial, sans-serif; }
+    body { background: #0f172a; color: white; }
+    nav { display: flex; justify-content: space-between; align-items: center; padding: 20px 60px; background: #111827; position: fixed; width: 100%; top: 0; z-index: 1000; }
+    nav h1 { color: #38bdf8; }
+    nav ul { list-style: none; display: flex; gap: 25px; }
+    nav ul li { cursor: pointer; transition: 0.3s; color: white; }
+    nav ul li:hover { color: #38bdf8; }
+    .container { max-width: 1200px; margin: 140px auto 0; padding: 20px; }
+    .section { background: #1e293b; padding: 30px; border-radius: 15px; margin-bottom: 30px; }
+    .section h2 { color: #38bdf8; margin-bottom: 20px; }
+    .form-group { margin-bottom: 20px; }
+    label { display: block; margin-bottom: 8px; color: #cbd5e1; }
+    input, textarea, select { width: 100%; padding: 12px; border: none; border-radius: 8px; background: #334155; color: white; }
+    button { padding: 12px 24px; background: #38bdf8; color: #0f172a; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; }
+    button:hover { background: #0ea5e9; }
+    .results { background: #334155; padding: 20px; border-radius: 8px; margin-top: 20px; }
+    .timer { font-size: 48px; text-align: center; color: #38bdf8; margin: 20px 0; }
+    .ml-prediction { background: linear-gradient(135deg, #38bdf8, #0ea5e9); padding: 20px; border-radius: 15px; text-align: center; }
+    .logout { background: #ef4444; color: white !important; }
+    .hidden { display: none; }
+    @media (max-width: 768px) { nav { flex-direction: column; gap: 15px; } .container { margin-top: 160px; padding: 10px; } }
+</style>
+</head>
+<body>
+<nav>
+    <h1>SparkLoop</h1>
+    <ul>
+        <li onclick="window.location.href='index.html'">Home</li>
+        <li onclick="window.location.href='contact.html'">Contact</li>
+        <li onclick="window.location.href='dashboard.html'">Dashboard</li>
+        <li id="userInfo"></li>
+        <li onclick="logout()" class="logout">Logout</li>
+    </ul>
+</nav>
+
+<div class="container">
+    <div id="authCheck" class="section hidden">Loading...</div>
+    
+    <!-- Idea Solver -->
+    <div class="section">
+        <h2>💡 Idea Solver - Ask Any Question</h2>
+        <div class="form-group">
+            <label>Describe your idea/question:</label>
+            <textarea id="ideaInput" rows="4" placeholder="E.g., How to build a todo app? What ML model for image recognition?"></textarea>
+        </div>
+        <button onclick="solveIdea()">Get AI Solution + Study Plan</button>
+        <div id="ideaResults" class="results hidden"></div>
+    </div>
+
+    <!-- Study Planner -->
+    <div class="section">
+        <h2>📚 Daily Study Materials Planner</h2>
+        <div class="form-group">
+            <label>Topic:</label>
+            <input id="topic" placeholder="E.g., Python">
+        </div>
+        <div class="form-group">
+            <label>Daily Study Time:</label>
+            <input type="number" id="dailyHours" min="1" max="12" value="2">
+        </div>
+        <button onclick="generatePlan()">Generate Plan</button>
+        <div id="planResults" class="results hidden"></div>
+    </div>
+
+    <!-- Performance Timer -->
+    <div class="section">
+        <h2>⏱️ Study Timer + Alarm</h2>
+        <button id="startTimer">Start Session</button>
+        <button id="stopTimer" class="hidden">Stop Session</button>
+        <div id="timer" class="timer hidden">00:00:00</div>
+        <div id="performanceResults" class="results hidden"></div>
+    </div>
+
+    <!-- ML Success Prediction -->
+    <div class="section">
+        <h2>🤖 ML Performance Prediction</h2>
+        <label>Weekly study hours:</label>
+        <input type="number" id="mlHours">
+        <button onclick="predictSuccess()">Predict</button>
+        <div id="mlResult" class="ml-prediction hidden"></div>
+    </div>
+</div>
+
+<script>
+let timerInterval, time = 0;
+let token = localStorage.getItem('token');
+let user = JSON.parse(localStorage.getItem('user') || '{}');
+
+// Auth guard
+if (!token) {
+    document.body.innerHTML += '<div style="text-align:center;padding:50px;"><p>Login required <a href="login.html">Login</a></p></div>';
+} else {
+    document.getElementById('userInfo').innerHTML = 'Hi ' + (user.name || 'User');
+}
+
+// Logout
+function logout() {
+    localStorage.clear();
+    window.location.href = 'index.html';
+}
+
+// Load ML model
+let model;
+async function loadModel() {
+    model = tf.sequential({layers: [tf.layers.dense({inputShape: [2], units: 1, activation: 'relu'})]});
+    model.compile({optimizer: 'sgd', loss: 'meanSquaredError'});
+    const xs = tf.tensor2d([[1,0.5],[2,0.7],[3,0.8],[4,0.9],[5,1.0]]);
+    const ys = tf.tensor2d([[0.4],[0.6],[0.75],[0.85],[0.95]]);
+    await model.fit(xs, ys, {epochs: 100});
+}
+
+// Init model
+loadModel();
+
+// Idea Solver - Real API call for dynamic responses
+function solveIdea() {
+    const idea = document.getElementById('ideaInput').value;
+    if (!idea) return alert('Enter question!');
+    
+    fetch('http://localhost:3000/api/ideas', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token},
+        body: JSON.stringify({idea: idea})
+    }).then(res => res.json()).then(data => {
+        document.getElementById('ideaResults').innerHTML = data.response;
+        document.getElementById('ideaResults').classList.remove('hidden');
+    }).catch(() => {
+        document.getElementById('ideaResults').innerHTML = '<h3>AI Solution:</h3><p>Solution for <strong>"' + idea + '"</strong>: Break into daily steps. Day 1: Learn basics, Day 2: Practice code, Day 3: Build project. Use Pomodoro timer!</p>';
+        document.getElementById('ideaResults').classList.remove('hidden');
+    });
+}
+
+// Study Plan
+function generatePlan() {
+    const topic = document.getElementById('topic').value;
+    const hours = document.getElementById('dailyHours').value;
+    let plan = '<h3>7-Day Plan: ' + topic + ' (' + hours + 'h/day)</h3>';
+    const days = ['Day 1 Basics', 'Day 2 Concepts', 'Day 3 Practice', 'Day 4 Projects', 'Day 5 Advanced', 'Day 6 Review', 'Day 7 Test'];
+    for (let i = 0; i < days.length; i++) {
+        plan += '<p>' + days[i] + ' (' + hours + 'h)</p>';
+    }
+    document.getElementById('planResults').innerHTML = plan;
+    document.getElementById('planResults').classList.remove('hidden');
+}
+
+// Timer
+function startTimer() {
+    document.getElementById('startTimer').style.display = 'none';
+    document.getElementById('stopTimer').classList.remove('hidden');
+    document.getElementById('timer').classList.remove('hidden');
+    time = 0;
+    timerInterval = setInterval(() => {
+        time++;
+        const hrs = Math.floor(time / 3600).toString().padStart(2, '0');
+        const mins = Math.floor((time % 3600) / 60).toString().padStart(2, '0');
+        const secs = (time % 60).toString().padStart(2, '0');
+        document.getElementById('timer').textContent = hrs + ':' + mins + ':' + secs;
+        if (time === 3600) {
+            alert('1hr study complete! Great!');
+            stopTimer();
+        }
+    }, 1000);
+}
+
+function stopTimer() {
+    clearInterval(timerInterval);
+    const perf = Math.min(time / 3600 * 80 + 20, 100);
+    document.getElementById('performanceResults').innerHTML = '<h3>Complete: ' + Math.floor(time/3600) + 'h ' + Math.floor((time%3600)/60) + 'm</h3><p>Score: ' + perf.toFixed(1) + '%</p>';
+    document.getElementById('performanceResults').classList.remove('hidden');
+    document.getElementById('startTimer').style.display = 'inline-block';
+    document.getElementById('stopTimer').classList.add('hidden');
+    document.getElementById('timer').classList.add('hidden');
+}
+
+// ML Prediction
+function predictSuccess() {
+    const hours = parseFloat(document.getElementById('mlHours').value);
+    if (!hours || !model) return alert('Wait or enter hours!');
+    const input = tf.tensor2d([[hours, 0.8]]);
+    const pred = model.predict(input);
+    pred.data().then(([prob]) => {
+        const pct = (prob * 100).toFixed(1);
+        document.getElementById('mlResult').innerHTML = '<h3>Success: ' + pct + '%</h3><p>Tip: Study ' + (pct < 70 ? 'more' : 'great!') + '</p>';
+        document.getElementById('mlResult').classList.remove('hidden');
+    });
+}
+document.getElementById('startTimer').onclick = startTimer;
+document.getElementById('stopTimer').onclick = stopTimer;
+</script>
+</body>
+</html>

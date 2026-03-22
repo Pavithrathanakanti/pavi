@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dashboard - SparkLoop</title>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+<style>
+    * { margin: 0; padding: 0; box-sizing: border-box; font-family: Arial, sans-serif; }
+    body { background: #0f172a; color: white; }
+    nav { display: flex; justify-content: space-between; align-items: center; padding: 20px 60px; background: #111827; position: fixed; width: 100%; top: 0; z-index: 1000; }
+    nav h1 { color: #38bdf8; }
+    nav ul { list-style: none; display: flex; gap: 25px; }
+    nav ul li { cursor: pointer; transition: 0.3s; color: white; }
+    nav ul li:hover { color: #38bdf8; }
+    .container { max-width: 1200px; margin: 140px auto 0; padding: 20px; }
+    .section { background: #1e293b; padding: 30px; border-radius: 15px; margin-bottom: 30px; }
+    .section h2 { color: #38bdf8; margin-bottom: 20px; }
+    .form-group { margin-bottom: 20px; }
+    label { display: block; margin-bottom: 8px; color: #cbd5e1; }
+    input, textarea, select { width: 100%; padding: 12px; border: none; border-radius: 8px; background: #334155; color: white; }
+    button { padding: 12px 24px; background: #38bdf8; color: #0f172a; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; }
+    button:hover { background: #0ea5e9; }
+    .results { background: #334155; padding: 20px; border-radius: 8px; margin-top: 20px; }
+    .timer { font-size: 48px; text-align: center; color: #38bdf8; margin: 20px 0; }
+    .ml-prediction { background: linear-gradient(135deg, #38bdf8, #0ea5e9); padding: 20px; border-radius: 15px; text-align: center; }
+    .logout { background: #ef4444; color: white !important; }
+    .hidden { display: none; }
+    @media (max-width: 768px) { nav { flex-direction: column; gap: 15px; } .container { margin-top: 160px; padding: 10px; } }
+</style>
+</head>
+<body>
+<nav>
+    <h1>SparkLoop</h1>
+    <ul>
+        <li onclick="window.location.href='index.html'">Home</li>
+        <li onclick="window.location.href='contact.html'">Contact</li>
+        <li onclick="window.location.href='dashboard.html'">Dashboard</li>
+        <li id="userInfo"></li>
+        <li onclick="logout()" class="logout">Logout</li>
+    </ul>
+</nav>
+
+<div class="container">
+    <div id="authCheck" class="section hidden">Loading...</div>
+    
+    <!-- Idea Solver -->
+    <div class="section">
+        <h2>💡 Idea Solver (ML Powered)</h2>
+        <div class="form-group">
+            <label>Describe your idea/question:</label>
+            <textarea id="ideaInput" rows="4" placeholder="E.g., How to learn React faster?"></textarea>
+        </div>
+        <button onclick="solveIdea()">Get Solutions & Study Plan</button>
+        <div id="ideaResults" class="results hidden"></div>
+    </div>
+
+    <!-- Study Planner -->
+    <div class="section">
+        <h2>📚 Daily Study Planner</h2>
+        <div class="form-group">
+            <label>Topic:</label>
+            <input id="topic" placeholder="E.g., JavaScript">
+        </div>
+        <div class="form-group">
+            <label>Daily Study Time (hours):</label>
+            <input type="number" id="dailyHours" min="1" max="12" value="2">
+        </div>
+        <button onclick="generatePlan()">Generate Day-by-Day Plan</button>
+        <div id="planResults" class="results hidden"></div>
+    </div>
+
+    <!-- Performance Timer -->
+    <div class="section">
+        <h2>⏱️ Performance Tracker</h2>
+        <button id="startTimer" onclick="startTimer()">Start Study Session</button>
+        <button id="stopTimer" onclick="stopTimer()" class="hidden">Stop & ML Analyze</button>
+        <div id="timer" class="timer hidden">00:00:00</div>
+        <div id="performanceResults" class="results hidden"></div>
+    </div>
+
+    <!-- ML Prediction -->
+    <div class="section">
+        <h2>🤖 ML Study Success Prediction</h2>
+        <p>Enter study hours this week for success probability:</p>
+        <input type="number" id="mlHours" placeholder="Total hours" min="0">
+        <button onclick="predictSuccess()">Predict Success</button>
+        <div id="mlResult" class="ml-prediction hidden"></div>
+    </div>
+</div>
+
+<script>
+let timerInterval;
+let time = 0;
+let token = localStorage.getItem('token');
+let user = JSON.parse(localStorage.getItem('user') || '{}');
+
+// Auth check
+if (!token) {
+    document.getElementById('authCheck').innerHTML = '<p>Please <a href="login.html">login</a> to access dashboard.</p>';
+    document.querySelector('.container > div:not(#authCheck)').forEach(el => el.style.display = 'none');
+} else {
+    document.getElementById('userInfo').textContent = `Hi, ${user.name || 'User'}`;
+}
+
+// Logout
+function logout() {
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+    window.location.href = 'index.html';
+}
+
+// Mock ML model with TensorFlow.js
+async function loadModel() {
+    // Simple linear regression model: success = 0.8*hours + 0.2*consistency
+    const model = tf.sequential({
+        layers: [
+            tf.layers.dense({inputShape: [2], units: 1, activation: 'relu'})
+        ]
+    });
+    model.compile({optimizer: 'sgd', loss: 'meanSquaredError'});
+    // Mock training data
+    const xs = tf.tensor2d([[1,0.5],[2,0.7],[3,0.8],[4,0.9],[5,1.0]]);
+    const ys = tf.tensor2d([[0.4],[0.6],[0.75],[0.85],[0.95]]);
+    await model.fit(xs, ys, {epochs: 100});
+    return model;
+}
+
+let model;
+loadModel().then(m => model = m);
+
+// Idea solver (mock ML + study plan)
+async function solveIdea() {
+    const idea = document.getElementById('ideaInput').value;
+    if (!idea) return alert('Enter an idea!');
+    
+    try {
+        const response = await fetch('http://localhost:3000/api/ideas', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + localStorage.getItem('token') },
+            body: JSON.stringify({ idea })
+        });
+        const data = await response.json();
+        document.getElementById('ideaResults').innerHTML = data.response;
+    } catch (err) {
+        document.getElementById('ideaResults').innerHTML = '<h3>AI Response:</h3><ul><li>🔍 Analyze your idea: ' + idea + '</li><li>📖 Study Plan: Day 1 Basics, Day 2 Practice</li><li>🎯 Suggestion: Daily 25min sessions</li></ul><p>Resources: freeCodeCamp, MDN</p>';
+    }
+    document.getElementById('ideaResults').classList.remove('hidden');
+}
+
+// Study plan
+function generatePlan() {
+    const topic = document.getElementById('topic').value;
+    const hours = document.getElementById('dailyHours').value;
+    let plan = `<h3>7-Day Plan for ${topic} (${hours}h/day)</h3>`;
+    const days = ['Day 1: Basics', 'Day 2: Core Concepts', 'Day 3: Practice', 'Day 4: Projects', 'Day 5: Advanced', 'Day 6: Review', 'Day 7: Test'];
+    days.forEach((day, i) => {
+        plan += `<p>${day} (${hours}h)</p>`;
+    });
+    document.getElementById('planResults').innerHTML = plan;
+    document.getElementById('planResults').classList.remove('hidden');
+}
+
+// Timer + Alarm
+function startTimer() {
+    document.getElementById('startTimer').classList.add('hidden');
+    document.getElementById('stopTimer').classList.remove('hidden');
+    document.getElementById('timer').classList.remove('hidden');
+    time = 0;
+    timerInterval = setInterval(() => {
+        time++;
+        const hrs = Math.floor(time/3600).toString().padStart(2,'0');
+        const mins = Math.floor((time%3600)/60).toString().padStart(2,'0');
+        const secs = (time%60).toString().padStart(2,'0');
+        document.getElementById('timer').textContent = \`\${hrs}:\${mins}:\${secs}\`;
+        
+        // Alarm if outside study time (mock: after 1hr)
+        if (time === 3600) {
+            alert('Study time complete! Great job! 🎉');
+            stopTimer();
+        }
+    }, 1000);
+}
+
+function stopTimer() {
+    clearInterval(timerInterval);
+    const performance = Math.min(time/3600 * 80 + 20, 100); // Mock ML perf
+    document.getElementById('performanceResults').innerHTML = `
+        <h3>Session Complete: ${Math.floor(time/3600)}h ${Math.floor((time%3600)/60)}m</h3>
+        <p>Performance Score: ${performance.toFixed(1)}%</p>
+    `;
+    document.getElementById('performanceResults').classList.remove('hidden');
+    document.getElementById('startTimer').classList.remove('hidden');
+    document.getElementById('stopTimer').classList.add('hidden');
+    document.getElementById('timer').classList.add('hidden');
+}
+
+// ML Prediction
+async function predictSuccess() {
+    const hours = parseFloat(document.getElementById('mlHours').value);
+    if (!hours || !model) return alert('Enter hours and wait for model!');
+    
+    const consistency = 0.8; // Mock
+    const input = tf.tensor2d([[hours, consistency]]);
+    const prediction = model.predict(input);
+    const successProb = await prediction.data();
+    
+    document.getElementById('mlResult').innerHTML = `
+        <h3>🎯 Success Probability</h3>
+        <p>${(successProb[0] * 100).toFixed(1)}% chance of mastering your goal</p>
+        <p>Tip: Study ${(successProb[0] * 100 < 70 ? 'more consistently' : 'great job!')} 🚀</p>
+    `;
+    document.getElementById('mlResult').classList.remove('hidden');
+    prediction.dispose();
+    input.dispose();
+}
+</script>
+</body>
+</html>
